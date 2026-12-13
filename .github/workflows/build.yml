@@ -1,0 +1,63 @@
+name: Build Reelix (Windows) and Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the project zip
+        shell: pwsh
+        run: |
+          $z = Get-ChildItem -Filter *.zip | Select-Object -First 1
+          if (-not $z) { throw "No .zip found in the repo root. Upload Reelix.zip next to .github" }
+          Expand-Archive $z.FullName -DestinationPath _src -Force
+          $pub = Get-ChildItem _src -Recurse -Filter pubspec.yaml | Select-Object -First 1
+          "PROJECT_DIR=$($pub.DirectoryName)" >> $env:GITHUB_ENV
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Add Windows platform files and icon
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          flutter create --platforms=windows --project-name reelix --org com.bonu _tmp
+          cp -r _tmp/windows windows
+          rm -rf _tmp
+          cp assets/app_icon.ico windows/runner/resources/app_icon.ico
+          sed -i 's/L"reelix"/L"Reelix"/' windows/runner/main.cpp
+
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          flutter pub get
+          flutter build windows --release
+
+      - name: Package
+        shell: pwsh
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "$env:GITHUB_WORKSPACE/Reelix-Windows.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reelix-Windows
+          path: Reelix-Windows.zip
+
+      - name: Publish to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Reelix v1.0.${{ github.run_number }}
+          body: "Windows build. Download Reelix-Windows.zip, unzip it, and run reelix.exe."
+          files: Reelix-Windows.zip
