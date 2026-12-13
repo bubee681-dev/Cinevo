@@ -23,10 +23,11 @@ jobs:
           $pub = Get-ChildItem _src -Recurse -Filter pubspec.yaml | Select-Object -First 1
           "PROJECT_DIR=$($pub.DirectoryName)" >> $env:GITHUB_ENV
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
+      - name: Install Flutter
+        shell: pwsh
+        run: |
+          git clone https://github.com/flutter/flutter.git -b stable --depth 1 "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Add Windows platform files and icon
         shell: bash
