@@ -1,4 +1,4 @@
-name: Build Reelix (Windows) and Release
+name: Build Reelix (Windows + Android) and Release
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,11 +33,12 @@ jobs:
         shell: bash
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          flutter create --platforms=windows --project-name reelix --org com.bonu _tmp
+          flutter create --platforms=windows --project-name reelix --org com.mbonu _tmp
           cp -r _tmp/windows windows
           rm -rf _tmp
           cp assets/app_icon.ico windows/runner/resources/app_icon.ico
           sed -i 's/L"reelix"/L"Reelix"/' windows/runner/main.cpp
+          sed -i 's/com\.mbonu/Mbonu Ebube/g; s/"reelix"/"Reelix"/g' windows/runner/Runner.rc
 
       - name: Build
         working-directory: ${{ env.PROJECT_DIR }}
@@ -45,20 +46,114 @@ jobs:
           flutter pub get
           flutter build windows --release
 
-      - name: Package
+      - name: Package portable zip
         shell: pwsh
         working-directory: ${{ env.PROJECT_DIR }}
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "$env:GITHUB_WORKSPACE/Reelix-Windows.zip"
 
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $src = Join-Path $env:PROJECT_DIR 'build\windows\x64\runner\Release'
+          $icon = Join-Path $env:PROJECT_DIR 'assets\app_icon.ico'
+          $iss = @"
+          [Setup]
+          AppName=Reelix
+          AppPublisher=Mbonu Ebube
+          AppVersion=1.0.$env:GITHUB_RUN_NUMBER
+          DefaultDirName={autopf}\Reelix
+          DefaultGroupName=Reelix
+          OutputDir=$env:GITHUB_WORKSPACE
+          OutputBaseFilename=Reelix-Setup
+          SetupIconFile=$icon
+          UninstallDisplayIcon={app}\reelix.exe
+          Compression=lzma2
+          SolidCompression=yes
+          PrivilegesRequired=lowest
+          ArchitecturesInstallIn64BitMode=x64compatible
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a desktop shortcut"
+          [Files]
+          Source: "$src\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+          [Icons]
+          Name: "{group}\Reelix"; Filename: "{app}\reelix.exe"
+          Name: "{autodesktop}\Reelix"; Filename: "{app}\reelix.exe"; Tasks: desktopicon
+          [Run]
+          Filename: "{app}\reelix.exe"; Description: "Launch Reelix"; Flags: nowait postinstall skipifsilent
+          "@
+          Set-Content -Path installer.iss -Value $iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+
       - uses: actions/upload-artifact@v4
         with:
           name: Reelix-Windows
-          path: Reelix-Windows.zip
+          path: |
+            Reelix-Windows.zip
+            Reelix-Setup.exe
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the project zip
+        shell: pwsh
+        run: |
+          $z = Get-ChildItem -Filter *.zip | Select-Object -First 1
+          if (-not $z) { throw "No .zip found in the repo root. Upload Reelix.zip next to .github" }
+          Expand-Archive $z.FullName -DestinationPath _src -Force
+          $pub = Get-ChildItem _src -Recurse -Filter pubspec.yaml | Select-Object -First 1
+          "PROJECT_DIR=$($pub.DirectoryName)" >> $env:GITHUB_ENV
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare Android project
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          flutter create --platforms=android --project-name reelix --org com.mbonu _tmp
+          cp -r _tmp/android android
+          rm -rf _tmp
+          python3 tools/patch_android.py
+          mkdir -p ~/.android
+          cp tools/debug.keystore ~/.android/debug.keystore
+
+      - name: Build APK (phones and Android TV)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/Reelix-Android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reelix-Android
+          path: Reelix-Android.apk
+
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish to Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Reelix v1.0.${{ github.run_number }}
-          body: "Windows build. Download Reelix-Windows.zip, unzip it, and run reelix.exe."
-          files: Reelix-Windows.zip
+          body: |
+            Reelix-Setup.exe = Windows installer
+            Reelix-Windows.zip = Windows portable (unzip and run reelix.exe)
+            Reelix-Android.apk = Android phones, tablets and Android TV
+          files: dist/*
