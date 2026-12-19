@@ -1,4 +1,4 @@
-name: Build Reelix (Windows + Android) and Release
+name: Build Cinevo (Windows + Android) and Release
 
 on:
   workflow_dispatch:
@@ -18,17 +18,15 @@ jobs:
         shell: pwsh
         run: |
           $z = Get-ChildItem -Filter *.zip | Select-Object -First 1
-          if (-not $z) { throw "No .zip found in the repo root. Upload Reelix.zip next to .github" }
+          if (-not $z) { throw "No .zip found in the repo root. Upload Cinevo.zip next to .github" }
           Expand-Archive $z.FullName -DestinationPath _src -Force
           $pub = Get-ChildItem _src -Recurse -Filter pubspec.yaml | Select-Object -First 1
           "PROJECT_DIR=$($pub.DirectoryName)" >> $env:GITHUB_ENV
-
       - name: Install Flutter
         shell: pwsh
         run: |
           git clone https://github.com/flutter/flutter.git -b stable --depth 1 "$env:RUNNER_TEMP\flutter"
           "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-
       - name: Add Windows platform files and icon
         shell: bash
         working-directory: ${{ env.PROJECT_DIR }}
@@ -37,19 +35,17 @@ jobs:
           cp -r _tmp/windows windows
           rm -rf _tmp
           cp assets/app_icon.ico windows/runner/resources/app_icon.ico
-          sed -i 's/L"reelix"/L"Reelix"/' windows/runner/main.cpp
+          sed -i 's/L"reelix"/L"Cinevo"/' windows/runner/main.cpp
           sed -i 's/com\.mbonu/Mbonu Ebube/g; s/"reelix"/"Reelix"/g' windows/runner/Runner.rc
-
       - name: Build
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           flutter pub get
           flutter build windows --release
-
       - name: Package portable zip
         shell: pwsh
         working-directory: ${{ env.PROJECT_DIR }}
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "$env:GITHUB_WORKSPACE/Reelix-Windows.zip"
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "$env:GITHUB_WORKSPACE/Cinevo-Windows.zip"
 
       - name: Build installer (Inno Setup)
         shell: pwsh
@@ -59,13 +55,13 @@ jobs:
           $icon = Join-Path $env:PROJECT_DIR 'assets\app_icon.ico'
           $iss = @"
           [Setup]
-          AppName=Reelix
+          AppName=Cinevo
           AppPublisher=Mbonu Ebube
           AppVersion=1.0.$env:GITHUB_RUN_NUMBER
-          DefaultDirName={autopf}\Reelix
-          DefaultGroupName=Reelix
+          DefaultDirName={autopf}\Cinevo
+          DefaultGroupName=Cinevo
           OutputDir=$env:GITHUB_WORKSPACE
-          OutputBaseFilename=Reelix-Setup
+          OutputBaseFilename=Cinevo-Setup
           SetupIconFile=$icon
           UninstallDisplayIcon={app}\reelix.exe
           Compression=lzma2
@@ -77,21 +73,19 @@ jobs:
           [Files]
           Source: "$src\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
           [Icons]
-          Name: "{group}\Reelix"; Filename: "{app}\reelix.exe"
-          Name: "{autodesktop}\Reelix"; Filename: "{app}\reelix.exe"; Tasks: desktopicon
+          Name: "{group}\Cinevo"; Filename: "{app}\reelix.exe"
+          Name: "{autodesktop}\Cinevo"; Filename: "{app}\reelix.exe"; Tasks: desktopicon
           [Run]
-          Filename: "{app}\reelix.exe"; Description: "Launch Reelix"; Flags: nowait postinstall skipifsilent
+          Filename: "{app}\reelix.exe"; Description: "Launch Cinevo"; Flags: nowait postinstall skipifsilent
           "@
           Set-Content -Path installer.iss -Value $iss
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
-
       - uses: actions/upload-artifact@v4
         with:
-          name: Reelix-Windows
+          name: Cinevo-Windows
           path: |
-            Reelix-Windows.zip
-            Reelix-Setup.exe
-
+            Cinevo-Windows.zip
+            Cinevo-Setup.exe
   android:
     runs-on: ubuntu-latest
     steps:
@@ -101,11 +95,10 @@ jobs:
         shell: pwsh
         run: |
           $z = Get-ChildItem -Filter *.zip | Select-Object -First 1
-          if (-not $z) { throw "No .zip found in the repo root. Upload Reelix.zip next to .github" }
+          if (-not $z) { throw "No .zip found in the repo root. Upload Cinevo.zip next to .github" }
           Expand-Archive $z.FullName -DestinationPath _src -Force
           $pub = Get-ChildItem _src -Recurse -Filter pubspec.yaml | Select-Object -First 1
           "PROJECT_DIR=$($pub.DirectoryName)" >> $env:GITHUB_ENV
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -125,22 +118,19 @@ jobs:
           python3 tools/patch_android.py
           mkdir -p ~/.android
           cp tools/debug.keystore ~/.android/debug.keystore
-
       - name: Build APK (phones and Android TV)
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           flutter pub get
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Reelix-Android-64bit.apk"
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/Reelix-Android-32bit.apk"
-
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Cinevo-Android-64bit.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/Cinevo-Android-32bit.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Reelix-Android
+          name: Cinevo-Android
           path: |
-            Reelix-Android-64bit.apk
-            Reelix-Android-32bit.apk
-
+            Cinevo-Android-64bit.apk
+            Cinevo-Android-32bit.apk
   release:
     needs: [windows, android]
     runs-on: ubuntu-latest
@@ -154,10 +144,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: Reelix v1.0.${{ github.run_number }}
+          name: Cinevo v1.0.${{ github.run_number }}
           body: |
-            Reelix-Setup.exe = Windows installer
-            Reelix-Windows.zip = Windows portable (unzip and run reelix.exe)
-            Reelix-Android-64bit.apk = most Android phones and tablets
-            Reelix-Android-32bit.apk = Android TV boxes and older phones (works on every device)
+            Cinevo-Setup.exe = Windows installer
+            Cinevo-Windows.zip = Windows portable (unzip and run reelix.exe)
+            Cinevo-Android-64bit.apk = most Android phones and tablets
+            Cinevo-Android-32bit.apk = Android TV boxes and older phones (works on every device)
           files: dist/*
