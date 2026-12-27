@@ -130,6 +130,15 @@ jobs:
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=REPO=${{ github.repository }}
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Cinevo-Android-64bit.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/Cinevo-Android-32bit.apk"
+      - name: Check the APKs
+        run: |
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in "$GITHUB_WORKSPACE"/Cinevo-Android-*.apk; do
+            echo "===== $f"
+            ls -l "$f"
+            "$T/apksigner" verify --verbose --print-certs "$f" || echo "SIGNATURE CHECK FAILED"
+            "$T/aapt2" dump badging "$f" | head -30 || echo "PACKAGE CHECK FAILED"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Cinevo-Android
