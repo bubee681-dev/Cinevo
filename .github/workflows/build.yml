@@ -145,6 +145,25 @@ jobs:
           path: |
             Cinevo-Android-64bit.apk
             Cinevo-Android-32bit.apk
+  install_test:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Allow the virtual phone to run fast
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cinevo-Android
+      - name: Install the APK on a virtual Android 11 phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          script: adb install Cinevo-Android-64bit.apk > result.txt 2>&1; echo "::notice title=INSTALL TEST::$(tr '\n' ' ' < result.txt)"
   release:
     needs: [windows, android]
     runs-on: ubuntu-latest
